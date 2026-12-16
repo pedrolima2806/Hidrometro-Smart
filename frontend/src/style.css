@@ -1,0 +1,46 @@
+:root {
+  /* Fundos e bordas */
+  --fundo: #111316;
+  --painel: #1a1d21;
+  --borda: #2a2f35;
+
+  /* Texto */
+  --texto: #eceff2;
+  --texto-2: #c3cad1;
+  --sutil: #9aa3ad;
+
+  /* Destaques */
+  --teal: #2dd4bf;
+  --teal-claro: #5eead4;
+
+  /* Estados da leitura */
+  --ok: #4ade80;          
+  --antigo: #fde68a;      
+  --sem-sinal: #fca5a5;   
+  --alerta: #fb923c;      
+  --alerta-fundo: #2b1a0c;
+
+  /* Fontes */
+  --fonte: 'Inter', system-ui, sans-serif;
+  --mono: 'JetBrains Mono', ui-monospace, monospace;
+
+  color-scheme: dark;
+}
+
+body {
+  margin: 0;
+  background: var(--fundo);
+  color: var(--texto);
+  font-family: var(--fonte);
+  font-size: 15px;
+  line-height: 1.45;
+}
+
+a {
+  color: var(--teal-claro);
+}
+
+.mono {
+  font-family: var(--mono);
+  font-variant-numeric: tabular-nums;
+}
