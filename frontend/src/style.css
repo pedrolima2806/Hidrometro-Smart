@@ -44,3 +44,86 @@ a {
   font-family: var(--mono);
   font-variant-numeric: tabular-nums;
 }
+
+/* Layout e Abas */
+.app {
+  max-width: 1100px;
+  margin: 0 auto;
+  padding: 24px;
+}
+
+.topo {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  margin-bottom: 24px;
+}
+
+.topo h1 {
+  margin: 0;
+  font-size: 22px;
+  color: var(--teal);
+}
+
+.abas {
+  display: flex;
+  gap: 8px;
+}
+
+.aba {
+  background: transparent;
+  color: var(--texto-2);
+  border: 1px solid var(--borda);
+  border-radius: 8px;
+  padding: 8px 14px;
+  font: inherit;
+  cursor: pointer;
+}
+
+.aba:hover {
+  color: var(--texto);
+}
+
+.aba.ativa {
+  color: var(--fundo);
+  background: var(--teal);
+  border-color: var(--teal);
+  font-weight: 600;
+}
+
+/*  Selo de estado  */
+.selo {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 2px 10px;
+  border: 1px solid var(--cor-selo);
+  border-radius: 999px;
+  color: var(--cor-selo);
+  font-size: 12px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.selo::before {
+  content: '';
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--cor-selo);
+}
+
+/*  Avisos */
+.aviso {
+  padding: 16px;
+  border: 1px dashed var(--borda);
+  border-radius: 8px;
+  color: var(--sutil);
+  text-align: center;
+}
+
+.aviso-erro {
+  color: var(--sem-sinal);
+  border-color: var(--sem-sinal);
+}
