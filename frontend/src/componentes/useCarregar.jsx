@@ -2,7 +2,7 @@
 
 import { useEffect, useState } from 'react'
 
-export function useCarregar(funcao) {
+export function useCarregar(funcao, intervaloMs) {
   const [dados, setDados] = useState(null)
   const [carregando, setCarregando] = useState(true)
   const [erro, setErro] = useState(null)
@@ -10,21 +10,30 @@ export function useCarregar(funcao) {
   useEffect(() => {
     let cancelado = false
 
-    funcao()
-      .then((resultado) => {
-        if (!cancelado) setDados(resultado)
-      })
-      .catch((e) => {
-        if (!cancelado) setErro(e)
-      })
-      .finally(() => {
-        if (!cancelado) setCarregando(false)
-      })
+    function buscar() {
+      funcao()
+        .then((resultado) => {
+          if (!cancelado) {
+            setDados(resultado)
+            setErro(null)
+          }
+        })
+        .catch((e) => {
+          if (!cancelado) setErro(e)
+        })
+        .finally(() => {
+          if (!cancelado) setCarregando(false)
+        })
+    }
+
+    buscar()
+    const id = intervaloMs ? setInterval(buscar, intervaloMs) : null
 
     return () => {
       cancelado = true
+      if (id) clearInterval(id)
     }
-  }, [funcao])
+  }, [funcao, intervaloMs])
 
   return { dados, carregando, erro }
 }

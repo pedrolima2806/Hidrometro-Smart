@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import Medidores from './telas/Medidores.jsx'
 import Alertas from './telas/Alertas.jsx'
+import AoVivo from './telas/AoVivo.jsx'
 
 const ABAS = [
   { id: 'ao-vivo', nome: 'Ao vivo' },
@@ -29,7 +30,7 @@ export default function App() {
       </header>
 
       <main className="conteudo">
-        {abaAtual === 'ao-vivo' && <p>Tela Ao vivo</p>}
+        {abaAtual === 'ao-vivo' && <AoVivo />}
         {abaAtual === 'medidores' && <Medidores />}
         {abaAtual === 'alertas' && <Alertas />}
       </main>
