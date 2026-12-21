@@ -1,6 +1,6 @@
 // Porta de entrada de dados do site.
 
-import { medidores, gerarLeituras, gerarAlertas } from './dadosFalsos.js'
+import { medidores, gerarHistorico, gerarLeituras, gerarAlertas } from './dadosFalsos.js'
 
 const ATRASO_MS = 400
 
@@ -20,4 +20,8 @@ export function getUltimasLeituras() {
 
 export function getAlertas() {
   return simularRede(gerarAlertas())
+}
+
+export function getHistorico() {
+  return simularRede(gerarHistorico())
 }
