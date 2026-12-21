@@ -4,9 +4,20 @@ import { medidores, gerarHistorico, gerarLeituras, gerarAlertas } from './dadosF
 
 const ATRASO_MS = 400
 
+const SIMULAR =
+  typeof window !== 'undefined' ? new URLSearchParams(window.location.search).get('simular') : null
+
 function simularRede(dados) {
-  return new Promise((resolve) => {
-    setTimeout(() => resolve(dados), ATRASO_MS)
+  return new Promise((resolve, reject) => {
+    setTimeout(() => {
+      if (SIMULAR === 'erro') {
+        reject(new Error('Falha de rede simulada'))
+      } else if (SIMULAR === 'vazio') {
+        resolve([])
+      } else {
+        resolve(dados)
+      }
+    }, ATRASO_MS)
   })
 }
 
