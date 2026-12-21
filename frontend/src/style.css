@@ -173,3 +173,58 @@ a {
 .tabela .num {
   text-align: right;
 }
+/*  Alertas  */
+.coluna {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+.contador {
+  margin-left: 6px;
+  padding: 1px 8px;
+  border-radius: 999px;
+  background: var(--borda);
+  color: var(--texto-2);
+  font-size: 12px;
+}
+
+.sutil {
+  color: var(--sutil);
+}
+
+.lista-alertas {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.alerta {
+  padding: 12px 14px;
+  border: 1px solid var(--borda);
+  border-left: 4px solid var(--borda);
+  border-radius: 8px;
+}
+
+.alerta.ativo {
+  border-color: var(--alerta);
+  background: var(--alerta-fundo);
+}
+
+.alerta-topo {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+}
+
+.alerta-mensagem {
+  margin: 4px 0;
+}
+
+.alerta-tempo {
+  margin: 0;
+  font-size: 13px;
+}

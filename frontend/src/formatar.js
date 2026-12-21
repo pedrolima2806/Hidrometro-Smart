@@ -21,3 +21,13 @@ export function formatarVazao(lpm) {
     maximumFractionDigits: 1,
   })
 }
+
+export function formatarDuracao(ms) {
+  const minutos = Math.floor(ms / 60000)
+  if (minutos < 60) {
+    return `${minutos} min`
+  }
+  const horas = Math.floor(minutos / 60)
+  const resto = minutos % 60
+  return resto === 0 ? `${horas} h` : `${horas} h ${resto} min`
+}
