@@ -1,5 +1,7 @@
 # No M10, só o conteúdo destas funções muda para SQL; as rotas continuam iguais.
 
+from datetime import datetime
+
 from modelos import Leitura, Medidor
 
 # Calibração provisória: o valor real de litros por volta vem do M1 (MEC).
@@ -37,3 +39,23 @@ def guardar_leitura(leitura: Leitura, chave: tuple[str, int, int]) -> bool:
     _chaves_recebidas.add(chave)
     _leituras.append(leitura)
     return True
+
+
+def listar_leituras(desde: datetime, medidor_id: str | None = None) -> list[Leitura]:
+    """Leituras a partir de `desde`, da mais antiga para a mais nova."""
+    resultado = [
+        leitura
+        for leitura in _leituras
+        if leitura.horario >= desde and (medidor_id is None or leitura.medidorId == medidor_id)
+    ]
+    return sorted(resultado, key=lambda leitura: leitura.horario)
+
+
+def ultimas_leituras() -> list[Leitura]:
+    """A leitura mais recente de cada medidor (medidores sem leitura ficam de fora)."""
+    ultimas: dict[str, Leitura] = {}
+    for leitura in _leituras:
+        atual = ultimas.get(leitura.medidorId)
+        if atual is None or leitura.horario > atual.horario:
+            ultimas[leitura.medidorId] = leitura
+    return list(ultimas.values())
