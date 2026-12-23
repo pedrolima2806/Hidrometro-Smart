@@ -1,6 +1,6 @@
 # No M10, só o conteúdo destas funções muda para SQL; as rotas continuam iguais.
 
-from modelos import Medidor
+from modelos import Leitura, Medidor
 
 # Calibração provisória: o valor real de litros por volta vem do M1 (MEC).
 LITROS_POR_VOLTA_PROVISORIO = 0.13
@@ -22,3 +22,18 @@ def listar_medidores() -> list[Medidor]:
 
 def buscar_medidor(medidor_id: str) -> Medidor | None:
     return _medidores.get(medidor_id)
+
+
+#  Leituras 
+
+_leituras: list[Leitura] = []
+_chaves_recebidas: set[tuple[str, int, int]] = set()
+
+
+def guardar_leitura(leitura: Leitura, chave: tuple[str, int, int]) -> bool:
+    """Guarda a leitura. Devolve False se ela já tinha sido recebida (duplicada)."""
+    if chave in _chaves_recebidas:
+        return False
+    _chaves_recebidas.add(chave)
+    _leituras.append(leitura)
+    return True
