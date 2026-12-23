@@ -13,6 +13,7 @@ cliente = TestClient(app)
 
 MEDIDORES = ("M01", "M02", "M03", "M04")
 CHAVES: dict[str, str] = {}
+EMAIL, SENHA = "sindico@teste.com", "senha-de-teste"
 
 
 @pytest.fixture(autouse=True)
@@ -22,6 +23,10 @@ def banco_limpo():
     for medidor in MEDIDORES:
         CHAVES[medidor] = seguranca.nova_chave()
         armazenamento.salvar_chave_dispositivo(medidor, seguranca.hash_chave(CHAVES[medidor]))
+    # e o cliente de teste entra no site com um usuário
+    armazenamento.criar_usuario(EMAIL, "Síndico", seguranca.hash_senha(SENHA))
+    cliente.cookies.clear()
+    assert cliente.post("/api/login", json={"email": EMAIL, "senha": SENHA}).status_code == 200
 
 
 def leitura(medidor="M01", minutos_atras=0, pulsos=186, seq=None):
@@ -99,6 +104,51 @@ def test_banco_guarda_so_o_hash_da_chave():
         guardado = bd.execute("SELECT token_hash FROM dispositivos WHERE medidor_id = 'M01'").fetchone()[0]
     assert guardado != CHAVES["M01"]
     assert guardado == seguranca.hash_chave(CHAVES["M01"])
+
+
+# ---------- Login no site (R33) ----------
+
+
+def test_consultas_exigem_login():
+    anonimo = TestClient(app)
+    for rota in ["/api/medidores", "/api/leituras", "/api/leituras/ultimas", "/api/alertas", "/api/eu"]:
+        assert anonimo.get(rota).status_code == 401, rota
+    assert anonimo.get("/api/health_check").status_code == 200
+
+
+def test_login_com_senha_errada():
+    anonimo = TestClient(app)
+    resposta = anonimo.post("/api/login", json={"email": EMAIL, "senha": "errada"})
+    assert resposta.status_code == 401
+    assert anonimo.get("/api/medidores").status_code == 401
+
+
+def test_email_nao_diferencia_maiusculas():
+    anonimo = TestClient(app)
+    resposta = anonimo.post("/api/login", json={"email": EMAIL.upper(), "senha": SENHA})
+    assert resposta.status_code == 200
+
+
+def test_eu_mostra_quem_esta_logado():
+    assert cliente.get("/api/eu").json()["email"] == EMAIL
+
+
+def test_logout_encerra_a_sessao():
+    assert cliente.post("/api/logout").status_code == 204
+    assert cliente.get("/api/medidores").status_code == 401
+
+
+def test_senha_nao_e_guardada():
+    with banco.transacao() as bd:
+        guardado = bd.execute("SELECT senha_hash FROM usuarios").fetchone()[0]
+    assert SENHA not in guardado
+    assert seguranca.conferir_senha(SENHA, guardado)
+    assert not seguranca.conferir_senha("outra", guardado)
+
+
+def test_trocar_senha_encerra_sessoes():
+    armazenamento.trocar_senha(EMAIL, seguranca.hash_senha("senha-nova-123"))
+    assert cliente.get("/api/medidores").status_code == 401
 
 
 # ---------- POST /api/leituras ----------

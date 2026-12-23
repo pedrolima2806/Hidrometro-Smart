@@ -1,7 +1,10 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
+import { EVENTO_SESSAO_EXPIRADA, getEu, sair } from './api'
+import { Carregando } from './componentes/Avisos.jsx'
+import AoVivo from './telas/AoVivo.jsx'
 import Medidores from './telas/Medidores.jsx'
 import Alertas from './telas/Alertas.jsx'
-import AoVivo from './telas/AoVivo.jsx'
+import Login from './telas/Login.jsx'
 
 const ABAS = [
   { id: 'ao-vivo', nome: 'Ao vivo' },
@@ -10,7 +13,29 @@ const ABAS = [
 ]
 
 export default function App() {
+  // undefined = ainda conferindo; null = ninguém logado; objeto = usuário logado
+  const [usuario, setUsuario] = useState(undefined)
   const [abaAtual, setAbaAtual] = useState('ao-vivo')
+
+  useEffect(() => {
+    getEu().then(setUsuario).catch(() => setUsuario(null))
+
+    const aoExpirar = () => setUsuario(null)
+    window.addEventListener(EVENTO_SESSAO_EXPIRADA, aoExpirar)
+    return () => window.removeEventListener(EVENTO_SESSAO_EXPIRADA, aoExpirar)
+  }, [])
+
+  async function aoSair() {
+    await sair()
+    setUsuario(null)
+  }
+
+  if (usuario === undefined) {
+    return <Carregando />
+  }
+  if (usuario === null) {
+    return <Login aoEntrar={setUsuario} />
+  }
 
   return (
     <div className="app">
@@ -27,6 +52,12 @@ export default function App() {
             </button>
           ))}
         </nav>
+        <div className="conta">
+          <span className="sutil">{usuario.nome}</span>
+          <button className="aba" onClick={aoSair}>
+            Sair
+          </button>
+        </div>
       </header>
 
       <main className="conteudo">
