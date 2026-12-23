@@ -63,6 +63,16 @@ python simulador.py --intervalo 10  # envia a cada 10 s (teste rápido)
 
 M01 e M03 ficam normais, M02 tem picos acima do limite a cada 30 min e M04 parou de enviar há 30 min.
 
+### Testes
+
+```bash
+cd backend
+source .venv/bin/activate
+pytest -v
+```
+
+Rode antes de cada commit no backend.
+
 ## Frontend
 
 Requisitos: Node.js 20 ou mais recente.
