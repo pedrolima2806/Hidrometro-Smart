@@ -3,7 +3,6 @@ from typing import Literal
 
 from pydantic import BaseModel, Field
 
-
 #  Entrada: o que a ESP envia (docs/contrato-leitura) 
 
 class LeituraEntrada(BaseModel):
