@@ -1,102 +1,175 @@
-# No M10, só o conteúdo destas funções muda para SQL; as rotas continuam iguais.
+# Onde o backend guarda os dados: banco SQLite (veja schema.sql e banco.py).
+# As rotas só usam estas funções; nenhuma outra parte do backend escreve SQL.
 
-from datetime import datetime
+import sqlite3
+from datetime import UTC, datetime
 
+import banco
 from modelos import Alerta, Leitura, Medidor
 
-# Calibração provisória: o valor real de litros por volta vem do M1 (MEC).
-LITROS_POR_VOLTA_PROVISORIO = 0.13
+#  Conversões 
 
-_medidores: dict[str, Medidor] = {
-    m.id: m
-    for m in [
-        Medidor(id="M01", nome="Bloco A", local="Torre 1 - subsolo", litros_por_volta=LITROS_POR_VOLTA_PROVISORIO),
-        Medidor(id="M02", nome="Bloco B", local="Torre 2 - subsolo", litros_por_volta=LITROS_POR_VOLTA_PROVISORIO),
-        Medidor(id="M03", nome="Piscina", local="Área de lazer", litros_por_volta=LITROS_POR_VOLTA_PROVISORIO),
-        Medidor(id="M04", nome="Jardim", local="Entrada principal", litros_por_volta=LITROS_POR_VOLTA_PROVISORIO),
-    ]
-}
+def _para_unix(horario: datetime) -> int:
+    return int(horario.timestamp())
+
+
+def _de_unix(ts: int) -> datetime:
+    return datetime.fromtimestamp(ts, tz=UTC)
+
+
+def _medidor(linha: sqlite3.Row) -> Medidor:
+    return Medidor(
+        id=linha["id"],
+        nome=linha["nome"],
+        local=linha["local"],
+        litros_por_volta=linha["litros_por_volta"],
+    )
+
+
+def _leitura(linha: sqlite3.Row) -> Leitura:
+    return Leitura(
+        medidorId=linha["medidor_id"],
+        horario=_de_unix(linha["ts"]),
+        vazao_lpm=linha["vazao_lpm"],
+        pulsos=linha["pulsos"],
+        rpm=linha["rpm"],
+    )
+
+
+def _alerta(linha: sqlite3.Row) -> Alerta:
+    return Alerta(
+        id=linha["id"],
+        medidorId=linha["medidor_id"],
+        tipo=linha["tipo"],
+        mensagem=linha["mensagem"],
+        inicio=_de_unix(linha["inicio"]),
+        fim=_de_unix(linha["fim"]) if linha["fim"] is not None else None,
+    )
+
+
+#  Medidores 
+
+SELECT_MEDIDOR = """
+    SELECT m.id, m.nome, l.nome AS local, m.litros_por_volta
+    FROM medidores m
+    JOIN locais l ON l.id = m.local_id
+"""
 
 
 def listar_medidores() -> list[Medidor]:
-    return list(_medidores.values())
+    with banco.transacao() as bd:
+        linhas = bd.execute(SELECT_MEDIDOR + " ORDER BY m.id").fetchall()
+    return [_medidor(linha) for linha in linhas]
 
 
 def buscar_medidor(medidor_id: str) -> Medidor | None:
-    return _medidores.get(medidor_id)
+    with banco.transacao() as bd:
+        linha = bd.execute(SELECT_MEDIDOR + " WHERE m.id = ?", (medidor_id,)).fetchone()
+    return _medidor(linha) if linha is not None else None
 
 
 #  Leituras 
 
-_leituras: list[Leitura] = []
-_chaves_recebidas: set[tuple[str, int, int]] = set()
-
-
 def guardar_leitura(leitura: Leitura, chave: tuple[str, int, int]) -> bool:
     """Guarda a leitura. Devolve False se ela já tinha sido recebida (duplicada)."""
-    if chave in _chaves_recebidas:
-        return False
-    _chaves_recebidas.add(chave)
-    _leituras.append(leitura)
-    return True
+    medidor_id, ts, seq = chave
+    with banco.transacao() as bd:
+        cursor = bd.execute(
+            """
+            INSERT INTO leituras (medidor_id, ts, seq, pulsos, rpm, vazao_lpm, recebida_em)
+            VALUES (?, ?, ?, ?, ?, ?, ?)
+            ON CONFLICT (medidor_id, ts, seq) DO NOTHING
+            """,
+            (
+                medidor_id,
+                ts,
+                seq,
+                leitura.pulsos,
+                leitura.rpm,
+                leitura.vazao_lpm,
+                _para_unix(datetime.now(UTC)),
+            ),
+        )
+    return cursor.rowcount == 1
 
 
 def listar_leituras(desde: datetime, medidor_id: str | None = None) -> list[Leitura]:
     """Leituras a partir de `desde`, da mais antiga para a mais nova."""
-    resultado = [
-        leitura
-        for leitura in _leituras
-        if leitura.horario >= desde and (medidor_id is None or leitura.medidorId == medidor_id)
-    ]
-    return sorted(resultado, key=lambda leitura: leitura.horario)
+    sql = "SELECT * FROM leituras WHERE ts >= ?"
+    parametros: list[str | int] = [_para_unix(desde)]
+    if medidor_id is not None:
+        sql += " AND medidor_id = ?"
+        parametros.append(medidor_id)
+    sql += " ORDER BY ts, seq"
+
+    with banco.transacao() as bd:
+        linhas = bd.execute(sql, parametros).fetchall()
+    return [_leitura(linha) for linha in linhas]
 
 
 def ultimas_leituras() -> list[Leitura]:
     """A leitura mais recente de cada medidor (medidores sem leitura ficam de fora)."""
-    ultimas: dict[str, Leitura] = {}
-    for leitura in _leituras:
-        atual = ultimas.get(leitura.medidorId)
-        if atual is None or leitura.horario > atual.horario:
-            ultimas[leitura.medidorId] = leitura
-    return list(ultimas.values())
-
+    with banco.transacao() as bd:
+        linhas = bd.execute(
+            """
+            SELECT * FROM (
+                SELECT *, ROW_NUMBER() OVER (
+                    PARTITION BY medidor_id ORDER BY ts DESC, seq DESC
+                ) AS posicao
+                FROM leituras
+            )
+            WHERE posicao = 1
+            ORDER BY medidor_id
+            """
+        ).fetchall()
+    return [_leitura(linha) for linha in linhas]
 
 
 def ultima_leitura(medidor_id: str) -> Leitura | None:
     """A leitura mais recente de um medidor, ou None se ele nunca enviou nada."""
-    do_medidor = [leitura for leitura in _leituras if leitura.medidorId == medidor_id]
-    return max(do_medidor, key=lambda leitura: leitura.horario, default=None)
+    with banco.transacao() as bd:
+        linha = bd.execute(
+            "SELECT * FROM leituras WHERE medidor_id = ? ORDER BY ts DESC, seq DESC LIMIT 1",
+            (medidor_id,),
+        ).fetchone()
+    return _leitura(linha) if linha is not None else None
 
 
 #  Alertas 
 
-_alertas: list[Alerta] = []
-
-
 def alerta_aberto(medidor_id: str, tipo: str) -> Alerta | None:
     """O alerta em andamento desse tipo para esse medidor, se houver."""
-    for alerta in _alertas:
-        if alerta.medidorId == medidor_id and alerta.tipo == tipo and alerta.fim is None:
-            return alerta
-    return None
+    with banco.transacao() as bd:
+        linha = bd.execute(
+            "SELECT * FROM alertas WHERE medidor_id = ? AND tipo = ? AND fim IS NULL",
+            (medidor_id, tipo),
+        ).fetchone()
+    return _alerta(linha) if linha is not None else None
 
 
 def abrir_alerta(medidor_id: str, tipo: str, mensagem: str, inicio: datetime) -> Alerta:
-    alerta = Alerta(
-        id=len(_alertas) + 1,
+    with banco.transacao() as bd:
+        cursor = bd.execute(
+            "INSERT INTO alertas (medidor_id, tipo, mensagem, inicio) VALUES (?, ?, ?, ?)",
+            (medidor_id, tipo, mensagem, _para_unix(inicio)),
+        )
+    return Alerta(
+        id=cursor.lastrowid,
         medidorId=medidor_id,
         tipo=tipo,
         mensagem=mensagem,
         inicio=inicio,
     )
-    _alertas.append(alerta)
-    return alerta
 
 
 def fechar_alerta(alerta: Alerta, fim: datetime) -> None:
+    with banco.transacao() as bd:
+        bd.execute("UPDATE alertas SET fim = ? WHERE id = ?", (_para_unix(fim), alerta.id))
     alerta.fim = fim
 
 
 def listar_alertas() -> list[Alerta]:
     """Todos os alertas, do mais recente para o mais antigo."""
-    return sorted(_alertas, key=lambda alerta: alerta.inicio, reverse=True)
+    with banco.transacao() as bd:
+        linhas = bd.execute("SELECT * FROM alertas ORDER BY inicio DESC, id DESC").fetchall()
+    return [_alerta(linha) for linha in linhas]
