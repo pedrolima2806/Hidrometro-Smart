@@ -6,8 +6,62 @@ Projeto da IMEJr de fabricação de um hidrômetro inteligente que se conecta à
 
 ```
 frontend/   site em React + Vite (M7)
-backend/    API em Python (M9, em construção)
+backend/    API em Python com FastAPI (M8/M9) e simulador de ESP32
 ```
+
+## Como rodar tudo (3 terminais)
+
+```bash
+# 1. Backend
+cd backend
+source .venv/bin/activate
+uvicorn main:app --reload        # API em http://127.0.0.1:8000 (documentação em /docs)
+
+# 2. Simulador (finge ser as ESP32 enquanto o protótipo não está pronto)
+cd backend
+source .venv/bin/activate
+python simulador.py              # 2 h de histórico + 1 leitura por minuto
+
+# 3. Site
+cd frontend
+npm run dev                      # http://localhost:5173
+```
+
+## Backend
+
+Requisitos: Python 3.11 ou mais recente.
+
+```bash
+cd backend
+python -m venv .venv             # só na primeira vez
+source .venv/bin/activate        # em todo terminal novo
+pip install -r requirements.txt  # só na primeira vez ou quando o requirements.txt mudar
+```
+
+### Rotas
+
+| Método | Rota | Quem usa | O que faz |
+|---|---|---|---|
+| POST | `/api/leituras` | ESP32 | Recebe uma leitura ou um lote (até 30) |
+| GET | `/api/medidores` | Site | Lista os medidores |
+| GET | `/api/leituras?minutos=120` | Site | Histórico (padrão: últimas 2 h) |
+| GET | `/api/leituras/ultimas` | Site | Última leitura de cada medidor |
+| GET | `/api/alertas` | Site | Alertas em andamento e encerrados |
+| GET | `/api/health_check` | Monitoramento | Diz se o backend está no ar |
+
+A vazão é calculada no backend: `pulsos / ppv × litros_por_volta / minutos`. O valor de `litros_por_volta` ainda é provisório (0,13) e deve vir da calibração da hélice (M1).
+
+Por enquanto os dados ficam na memória e somem quando o backend reinicia. O banco de dados entra no M10.
+
+### Simulador
+
+```bash
+python simulador.py                 # 2 h de histórico + 1 leitura por minuto
+python simulador.py --sem-historico # só as leituras ao vivo
+python simulador.py --intervalo 10  # envia a cada 10 s (teste rápido)
+```
+
+M01 e M03 ficam normais, M02 tem picos acima do limite a cada 30 min e M04 parou de enviar há 30 min.
 
 ## Frontend
 
@@ -19,6 +73,8 @@ npm install      # só na primeira vez ou quando o package.json mudar
 npm run dev      # site em http://localhost:5173
 npm run build    # gera a versão final em frontend/dist
 ```
+
+Em desenvolvimento, o Vite repassa tudo que começa com `/api` para o backend em `http://127.0.0.1:8000`.
 
 ### Telas
 
@@ -35,13 +91,14 @@ npm run build    # gera a versão final em frontend/dist
 | Dado antigo | Última leitura entre 2 e 10 min atrás |
 | Sem sinal | Nenhuma leitura há mais de 10 min |
 
-Os limites ficam em `frontend/src/estadoLeitura.js`.
+Os limites ficam em `frontend/src/estadoLeitura.js` e `backend/processamento.py` (devem ser iguais).
 
 ### Dados
 
-Por enquanto o site usa dados falsos (`frontend/src/api/dadosFalsos.js`). As telas só pegam dados de `frontend/src/api/index.js`. No M8, essas funções passam a chamar o backend, sem mudar as telas.
+O site busca os dados no backend. As telas só pegam dados de `frontend/src/api/index.js`.
 
-Para testar os avisos de erro e de lista vazia:
+Para usar o site sem backend ou testar os avisos:
 
-- `http://localhost:5173/?simular=erro`
-- `http://localhost:5173/?simular=vazio`
+- `http://localhost:5173/?dados=falsos`: dados falsos (`frontend/src/api/dadosFalsos.js`)
+- `http://localhost:5173/?simular=erro`: aviso de erro
+- `http://localhost:5173/?simular=vazio`: aviso de lista vazia
