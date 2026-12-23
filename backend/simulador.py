@@ -1,6 +1,7 @@
 """Simulador de ESP32: envia leituras falsas para o backend, como os medidores reais fariam.
 
 Uso (com o backend rodando, dentro de backend/ e com a venv ativada):
+    python gerenciar.py chaves-simulador  # uma vez: cria as chaves das ESP falsas
     python simulador.py                 # 2 h de histórico + 1 leitura por minuto
     python simulador.py --sem-historico # só as leituras ao vivo
     python simulador.py --intervalo 10  # envia a cada 10 s (teste rápido)
@@ -18,11 +19,13 @@ import math
 import time
 import urllib.error
 import urllib.request
+from pathlib import Path
 
 LITROS_POR_VOLTA = 0.13  # o mesmo valor provisório do armazenamento.py
 PULSOS_POR_VOLTA = 2
 JANELA_S = 60            # cada leitura conta os pulsos de 1 minuto
 MAX_POR_LOTE = 30
+ARQUIVO_CHAVES = Path(__file__).parent / "chaves_simulador.json"
 
 
 def vazao_lpm(medidor_id: str, ts: int) -> float:
@@ -60,14 +63,40 @@ def esta_enviando(medidor_id: str, ts: int, agora: int) -> bool:
     return True
 
 
-def enviar(url: str, leituras: list[dict]) -> None:
+def carregar_chaves() -> dict[str, str]:
+    if not ARQUIVO_CHAVES.exists():
+        raise SystemExit(
+            "Arquivo chaves_simulador.json não encontrado. Rode antes: python gerenciar.py chaves-simulador"
+        )
+    return json.loads(ARQUIVO_CHAVES.read_text())
+
+
+def enviar(url: str, leituras: list[dict], chaves: dict[str, str]) -> None:
+    """Envia as leituras agrupadas por medidor, cada grupo com a chave da sua ESP."""
+    por_medidor: dict[str, list[dict]] = {}
+    for leitura in leituras:
+        por_medidor.setdefault(leitura["id"], []).append(leitura)
+    for medidor_id, do_medidor in por_medidor.items():
+        enviar_lote(url, do_medidor, chaves[medidor_id])
+
+
+def enviar_lote(url: str, leituras: list[dict], chave: str) -> None:
     corpo = json.dumps(leituras).encode()
     pedido = urllib.request.Request(
-        url, data=corpo, headers={"Content-Type": "application/json"}, method="POST"
+        url,
+        data=corpo,
+        headers={"Content-Type": "application/json", "Authorization": f"Bearer {chave}"},
+        method="POST",
     )
     try:
         with urllib.request.urlopen(pedido, timeout=5) as resposta:
             resultado = json.loads(resposta.read())
+    except urllib.error.HTTPError as erro:
+        if erro.code == 401:
+            print("  ! chave recusada (401). Rode de novo: python gerenciar.py chaves-simulador")
+        else:
+            print(f"  ! o backend respondeu {erro.code}")
+        return
     except urllib.error.URLError as erro:
         print(f"  ! falha ao enviar ({erro}). O backend está rodando?")
         return
@@ -92,6 +121,7 @@ def main() -> None:
     args = parser.parse_args()
 
     medidores = args.medidores.split(",")
+    chaves = carregar_chaves()
     agora = int(time.time())
 
     if not args.sem_historico:
@@ -103,8 +133,10 @@ def main() -> None:
             for m in medidores
             if esta_enviando(m, ts, agora)
         ]
-        for i in range(0, len(leituras), MAX_POR_LOTE):
-            enviar(args.url, leituras[i : i + MAX_POR_LOTE])
+        for medidor_id in medidores:
+            do_medidor = [leitura for leitura in leituras if leitura["id"] == medidor_id]
+            for i in range(0, len(do_medidor), MAX_POR_LOTE):
+                enviar_lote(args.url, do_medidor[i : i + MAX_POR_LOTE], chaves[medidor_id])
 
     print(f"Enviando ao vivo a cada {args.intervalo} s (Ctrl+C para parar)...")
     try:
@@ -112,8 +144,8 @@ def main() -> None:
             agora = int(time.time())
             ts = minuto_cheio(agora) if args.intervalo >= 60 else agora
             leituras = [montar_leitura(m, ts) for m in medidores if esta_enviando(m, ts, agora)]
-            print(time.strftime("%H:%M:%S"), end="")
-            enviar(args.url, leituras)
+            print(time.strftime("%H:%M:%S"))
+            enviar(args.url, leituras, chaves)
             time.sleep(args.intervalo)
     except KeyboardInterrupt:
         print("\nSimulador parado.")

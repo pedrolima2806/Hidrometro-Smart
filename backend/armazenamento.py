@@ -173,3 +173,27 @@ def listar_alertas() -> list[Alerta]:
     with banco.transacao() as bd:
         linhas = bd.execute("SELECT * FROM alertas ORDER BY inicio DESC, id DESC").fetchall()
     return [_alerta(linha) for linha in linhas]
+
+
+#  Dispositivos
+
+def salvar_chave_dispositivo(medidor_id: str, chave_hash: str) -> None:
+    """Cria ou troca a chave da ESP de um medidor (a chave antiga deixa de valer)."""
+    with banco.transacao() as bd:
+        bd.execute(
+            """
+            INSERT INTO dispositivos (medidor_id, token_hash, criado_em) VALUES (?, ?, ?)
+            ON CONFLICT (medidor_id) DO UPDATE
+                SET token_hash = excluded.token_hash, criado_em = excluded.criado_em
+            """,
+            (medidor_id, chave_hash, _para_unix(datetime.now(UTC))),
+        )
+
+
+def medidor_da_chave(chave_hash: str) -> str | None:
+    """O medidor dono da chave, ou None se a chave não existe."""
+    with banco.transacao() as bd:
+        linha = bd.execute(
+            "SELECT medidor_id FROM dispositivos WHERE token_hash = ?", (chave_hash,)
+        ).fetchone()
+    return linha["medidor_id"] if linha is not None else None

@@ -60,3 +60,10 @@ INSERT OR IGNORE INTO medidores (id, nome, local_id, litros_por_volta) VALUES
     ('M02', 'Bloco B', 2, 0.13),
     ('M03', 'Piscina', 3, 0.13),
     ('M04', 'Jardim',  4, 0.13);
+
+-- Chave de cada ESP. Só o hash fica no banco; a chave em si é mostrada uma vez, ao ser criada.
+CREATE TABLE IF NOT EXISTS dispositivos (
+    medidor_id  TEXT PRIMARY KEY REFERENCES medidores (id),
+    token_hash  TEXT NOT NULL UNIQUE,
+    criado_em   INTEGER NOT NULL
+);

@@ -3,7 +3,9 @@ from typing import Annotated
 
 import armazenamento
 import processamento
-from fastapi import Body, FastAPI, HTTPException, Query
+import seguranca
+from fastapi import Body, Depends, FastAPI, HTTPException, Query
+from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from modelos import Alerta, Leitura, LeituraEntrada, Medidor, Rejeicao, RespostaEnvio
 from pydantic import ValidationError
 
@@ -11,6 +13,20 @@ app = FastAPI(title="ApexVisão API")
 
 MAX_POR_LOTE = 30
 
+
+esquema_dispositivo = HTTPBearer(auto_error=False, description="Chave da ESP do medidor")
+
+
+def dispositivo_autenticado(
+    credenciais: Annotated[HTTPAuthorizationCredentials | None, Depends(esquema_dispositivo)],
+) -> str:
+    """Confere a chave enviada pela ESP e devolve o id do medidor dono dela."""
+    if credenciais is None:
+        raise HTTPException(status_code=401, detail="Chave do dispositivo ausente")
+    medidor_id = armazenamento.medidor_da_chave(seguranca.hash_chave(credenciais.credentials))
+    if medidor_id is None:
+        raise HTTPException(status_code=401, detail="Chave do dispositivo inválida")
+    return medidor_id
 
 @app.get("/api/health_check")
 def health_check():
@@ -31,7 +47,10 @@ def buscar_medidor(medidor_id: str):
 
 
 @app.post("/api/leituras", response_model=RespostaEnvio)
-def receber_leituras(corpo: Annotated[dict | list[dict], Body()]):
+def receber_leituras(
+    corpo: Annotated[dict | list[dict], Body()],
+    medidor_id: Annotated[str, Depends(dispositivo_autenticado)],
+):
     itens = corpo if isinstance(corpo, list) else [corpo]
     if len(itens) > MAX_POR_LOTE:
         raise HTTPException(status_code=413, detail=f"Envie no máximo {MAX_POR_LOTE} leituras por vez")
@@ -41,6 +60,8 @@ def receber_leituras(corpo: Annotated[dict | list[dict], Body()]):
     for indice, item in enumerate(itens):
         try:
             entrada = LeituraEntrada.model_validate(item)
+            if entrada.id != medidor_id:
+                raise ValueError(f"medidor {entrada.id} não corresponde à chave do dispositivo")
             leitura = processamento.converter(entrada)
         except ValidationError as erro:
             motivo = "; ".join(

@@ -1,20 +1,27 @@
 from datetime import UTC, datetime, timedelta
 
+import armazenamento
 import banco
 import processamento
 import pytest
+import seguranca
 from fastapi.testclient import TestClient
 from main import app
 from modelos import LeituraEntrada
 
 cliente = TestClient(app)
 
+MEDIDORES = ("M01", "M02", "M03", "M04")
+CHAVES: dict[str, str] = {}
+
 
 @pytest.fixture(autouse=True)
 def banco_limpo():
-    """Usa um banco em memória para cada teste."""
-    conexao = banco.conectar(":memory:")
-    banco.usar(conexao)
+    """Cada teste usa um banco novo, em memória, e cada medidor ganha uma chave de ESP."""
+    banco.usar(banco.conectar(":memory:"))
+    for medidor in MEDIDORES:
+        CHAVES[medidor] = seguranca.nova_chave()
+        armazenamento.salvar_chave_dispositivo(medidor, seguranca.hash_chave(CHAVES[medidor]))
 
 
 def leitura(medidor="M01", minutos_atras=0, pulsos=186, seq=None):
@@ -27,6 +34,14 @@ def leitura(medidor="M01", minutos_atras=0, pulsos=186, seq=None):
         "rpm": 93,
         "seq": seq if seq is not None else ts // 60,
     }
+
+
+def enviar(corpo, chave=None):
+    """POST /api/leituras como a ESP faz: com a chave do medidor da (primeira) leitura."""
+    if chave is None:
+        primeira = corpo[0] if isinstance(corpo, list) else corpo
+        chave = CHAVES[primeira["id"]]
+    return cliente.post("/api/leituras", json=corpo, headers={"Authorization": f"Bearer {chave}"})
 
 
 # ---------- Conversão ----------
@@ -54,13 +69,45 @@ def test_recusa_horario_no_futuro():
         processamento.converter(entrada)
 
 
+# ---------- Chave da ESP (R33) ----------
+
+
+def test_recusa_envio_sem_chave():
+    resposta = cliente.post("/api/leituras", json=leitura())
+    assert resposta.status_code == 401
+
+
+def test_recusa_chave_invalida():
+    assert enviar(leitura(), chave="chave-inventada").status_code == 401
+
+
+def test_chave_so_vale_para_o_proprio_medidor():
+    # a chave do M01 não pode enviar leituras do M02
+    resposta = enviar(leitura(medidor="M02"), chave=CHAVES["M01"]).json()
+    assert resposta["aceitas"] == 0
+    assert "chave" in resposta["rejeitadas"][0]["motivo"]
+
+
+def test_trocar_a_chave_invalida_a_antiga():
+    antiga = CHAVES["M01"]
+    armazenamento.salvar_chave_dispositivo("M01", seguranca.hash_chave(seguranca.nova_chave()))
+    assert enviar(leitura(), chave=antiga).status_code == 401
+
+
+def test_banco_guarda_so_o_hash_da_chave():
+    with banco.transacao() as bd:
+        guardado = bd.execute("SELECT token_hash FROM dispositivos WHERE medidor_id = 'M01'").fetchone()[0]
+    assert guardado != CHAVES["M01"]
+    assert guardado == seguranca.hash_chave(CHAVES["M01"])
+
+
 # ---------- POST /api/leituras ----------
 
 
 def test_aceita_e_ignora_duplicada():
     corpo = leitura()
-    primeira = cliente.post("/api/leituras", json=corpo)
-    segunda = cliente.post("/api/leituras", json=corpo)
+    primeira = enviar(corpo)
+    segunda = enviar(corpo)
 
     assert primeira.status_code == 200
     assert primeira.json() == {"aceitas": 1, "duplicadas": 0, "rejeitadas": []}
@@ -69,7 +116,7 @@ def test_aceita_e_ignora_duplicada():
 
 def test_lote_rejeita_so_as_leituras_ruins():
     lote = [leitura(), leitura(pulsos=-3, seq=2), leitura(medidor="X9")]
-    resposta = cliente.post("/api/leituras", json=lote).json()
+    resposta = enviar(lote).json()
 
     assert resposta["aceitas"] == 1
     assert [r["indice"] for r in resposta["rejeitadas"]] == [1, 2]
@@ -77,7 +124,7 @@ def test_lote_rejeita_so_as_leituras_ruins():
 
 def test_recusa_lote_grande_demais():
     lote = [leitura(seq=i) for i in range(31)]
-    assert cliente.post("/api/leituras", json=lote).status_code == 413
+    assert enviar(lote).status_code == 413
 
 
 # ---------- GET /api/leituras ----------
@@ -85,7 +132,7 @@ def test_recusa_lote_grande_demais():
 
 def test_historico_vem_em_ordem_de_horario():
     # enviadas fora de ordem, como num reenvio depois de queda de rede
-    cliente.post("/api/leituras", json=[leitura(minutos_atras=1), leitura(minutos_atras=5)])
+    enviar([leitura(minutos_atras=1), leitura(minutos_atras=5)])
     historico = cliente.get("/api/leituras").json()
 
     horarios = [item["horario"] for item in historico]
@@ -93,10 +140,8 @@ def test_historico_vem_em_ordem_de_horario():
 
 
 def test_ultimas_leituras_uma_por_medidor():
-    cliente.post(
-        "/api/leituras",
-        json=[leitura(minutos_atras=5), leitura(minutos_atras=1), leitura(medidor="M02")],
-    )
+    enviar([leitura(minutos_atras=5), leitura(minutos_atras=1)])
+    enviar(leitura(medidor="M02"))
     ultimas = {item["medidorId"]: item for item in cliente.get("/api/leituras/ultimas").json()}
 
     historico_m01 = cliente.get("/api/leituras", params={"medidor": "M01"}).json()
@@ -109,27 +154,27 @@ def test_ultimas_leituras_uma_por_medidor():
 
 
 def test_fluxo_anormal_abre_e_fecha():
-    cliente.post("/api/leituras", json=leitura(minutos_atras=3, pulsos=700))  # 45,5 L/min
-    cliente.post("/api/leituras", json=leitura(minutos_atras=2, pulsos=720))  # continua alto
+    enviar(leitura(minutos_atras=3, pulsos=700))  # 45,5 L/min
+    enviar(leitura(minutos_atras=2, pulsos=720))  # continua alto
     abertos = cliente.get("/api/alertas").json()
     assert len(abertos) == 1
     assert abertos[0]["tipo"] == "fluxo-anormal"
     assert abertos[0]["fim"] is None
 
-    cliente.post("/api/leituras", json=leitura(minutos_atras=1, pulsos=180))  # voltou ao normal
+    enviar(leitura(minutos_atras=1, pulsos=180))  # voltou ao normal
     assert cliente.get("/api/alertas").json()[0]["fim"] is not None
 
 
 def test_leitura_antiga_reenviada_nao_fecha_alerta():
-    cliente.post("/api/leituras", json=leitura(minutos_atras=1, pulsos=700))
-    cliente.post("/api/leituras", json=leitura(minutos_atras=30, pulsos=180))
+    enviar(leitura(minutos_atras=1, pulsos=700))
+    enviar(leitura(minutos_atras=30, pulsos=180))
     assert cliente.get("/api/alertas").json()[0]["fim"] is None
 
 
 def test_sem_sinal_abre_e_fecha():
-    cliente.post("/api/leituras", json=leitura(medidor="M03", minutos_atras=15))
+    enviar(leitura(medidor="M03", minutos_atras=15))
     alertas = cliente.get("/api/alertas").json()
     assert [(a["medidorId"], a["tipo"], a["fim"]) for a in alertas] == [("M03", "sem-sinal", None)]
 
-    cliente.post("/api/leituras", json=leitura(medidor="M03"))
+    enviar(leitura(medidor="M03"))
     assert cliente.get("/api/alertas").json()[0]["fim"] is not None
