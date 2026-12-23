@@ -2,7 +2,7 @@
 
 from datetime import datetime
 
-from modelos import Leitura, Medidor
+from modelos import Alerta, Leitura, Medidor
 
 # Calibração provisória: o valor real de litros por volta vem do M1 (MEC).
 LITROS_POR_VOLTA_PROVISORIO = 0.13
@@ -59,3 +59,44 @@ def ultimas_leituras() -> list[Leitura]:
         if atual is None or leitura.horario > atual.horario:
             ultimas[leitura.medidorId] = leitura
     return list(ultimas.values())
+
+
+
+def ultima_leitura(medidor_id: str) -> Leitura | None:
+    """A leitura mais recente de um medidor, ou None se ele nunca enviou nada."""
+    do_medidor = [leitura for leitura in _leituras if leitura.medidorId == medidor_id]
+    return max(do_medidor, key=lambda leitura: leitura.horario, default=None)
+
+
+#  Alertas 
+
+_alertas: list[Alerta] = []
+
+
+def alerta_aberto(medidor_id: str, tipo: str) -> Alerta | None:
+    """O alerta em andamento desse tipo para esse medidor, se houver."""
+    for alerta in _alertas:
+        if alerta.medidorId == medidor_id and alerta.tipo == tipo and alerta.fim is None:
+            return alerta
+    return None
+
+
+def abrir_alerta(medidor_id: str, tipo: str, mensagem: str, inicio: datetime) -> Alerta:
+    alerta = Alerta(
+        id=len(_alertas) + 1,
+        medidorId=medidor_id,
+        tipo=tipo,
+        mensagem=mensagem,
+        inicio=inicio,
+    )
+    _alertas.append(alerta)
+    return alerta
+
+
+def fechar_alerta(alerta: Alerta, fim: datetime) -> None:
+    alerta.fim = fim
+
+
+def listar_alertas() -> list[Alerta]:
+    """Todos os alertas, do mais recente para o mais antigo."""
+    return sorted(_alertas, key=lambda alerta: alerta.inicio, reverse=True)

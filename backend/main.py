@@ -4,7 +4,7 @@ from typing import Annotated
 import armazenamento
 import processamento
 from fastapi import Body, FastAPI, HTTPException, Query
-from modelos import Leitura, LeituraEntrada, Medidor, Rejeicao, RespostaEnvio
+from modelos import Alerta, Leitura, LeituraEntrada, Medidor, Rejeicao, RespostaEnvio
 from pydantic import ValidationError
 
 app = FastAPI(title="ApexVisão API")
@@ -55,6 +55,7 @@ def receber_leituras(corpo: Annotated[dict | list[dict], Body()]):
         chave = (entrada.id, entrada.ts, entrada.seq)
         if armazenamento.guardar_leitura(leitura, chave):
             resposta.aceitas += 1
+            processamento.avaliar_fluxo(leitura)
         else:
             resposta.duplicadas += 1
 
@@ -73,3 +74,9 @@ def listar_leituras(
 @app.get("/api/leituras/ultimas", response_model=list[Leitura])
 def ultimas_leituras():
     return armazenamento.ultimas_leituras()
+
+
+@app.get("/api/alertas", response_model=list[Alerta])
+def listar_alertas():
+    processamento.avaliar_sem_sinal()
+    return armazenamento.listar_alertas()
