@@ -6,7 +6,7 @@ Projeto da IMEJr de fabricação de um hidrômetro inteligente que se conecta à
 
 ```
 frontend/   site em React + Vite (M7)
-backend/    API em Python com FastAPI (M8/M9) e simulador de ESP32
+backend/    API em Python com FastAPI (M8/M9), banco SQLite (M10/M11) e simulador de ESP32
 ```
 
 ## Como rodar tudo (3 terminais)
@@ -49,9 +49,17 @@ pip install -r requirements.txt  # só na primeira vez ou quando o requirements.
 | GET | `/api/alertas` | Site | Alertas em andamento e encerrados |
 | GET | `/api/health_check` | Monitoramento | Diz se o backend está no ar |
 
-A vazão é calculada no backend: `pulsos / ppv × litros_por_volta / minutos`. O valor de `litros_por_volta` ainda é provisório (0,13) e deve vir da calibração da hélice (M1).
+A vazão é calculada no backend: `pulsos / ppv × litros_por_volta / minutos`. O valor de `litros_por_volta` de cada medidor ainda é provisório (0,13) e deve vir da calibração da hélice (M1).
 
-Por enquanto os dados ficam na memória e somem quando o backend reinicia. O banco de dados entra no M10.
+### Banco de dados
+
+Os dados ficam num banco SQLite, no arquivo `backend/apexvisao.db`. Ele é criado sozinho na primeira vez que o backend roda, a partir do `backend/schema.sql` (tabelas `locais`, `medidores`, `leituras` e `alertas`, com os 4 medidores já cadastrados). O arquivo não vai para o git.
+
+- **Começar do zero**: pare o backend e apague o `backend/apexvisao.db`.
+- **Outro arquivo de banco**: `APEX_BANCO=/caminho/dados.db uvicorn main:app`.
+- **Mudar a calibração ou cadastrar medidores**: o `schema.sql` só insere o que ainda não existe, então num banco que já existe use SQL direto, por exemplo `UPDATE medidores SET litros_por_volta = 0.15 WHERE id = 'M01';`.
+
+Os testes usam um banco em memória, separado, e não mexem no `apexvisao.db`.
 
 ### Simulador
 
