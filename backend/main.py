@@ -1,3 +1,5 @@
+from typing import Annotated
+
 import armazenamento
 import processamento
 from fastapi import Body, FastAPI, HTTPException
@@ -28,7 +30,7 @@ def buscar_medidor(medidor_id: str):
 
 
 @app.post("/api/leituras", response_model=RespostaEnvio)
-def receber_leituras(corpo: dict | list[dict] = Body(...)):
+def receber_leituras(corpo: Annotated[dict | list[dict], Body()]):
     itens = corpo if isinstance(corpo, list) else [corpo]
     if len(itens) > MAX_POR_LOTE:
         raise HTTPException(status_code=413, detail=f"Envie no máximo {MAX_POR_LOTE} leituras por vez")

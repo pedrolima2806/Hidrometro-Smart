@@ -1,4 +1,4 @@
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 
 import armazenamento
 from modelos import Leitura, LeituraEntrada
@@ -14,13 +14,13 @@ def calcular_vazao_lpm(pulsos: int, ppv: int, intervalo_ms: int, litros_por_volt
 
 def converter(entrada: LeituraEntrada, agora: datetime | None = None) -> Leitura:
     """Converte o envio da ESP em Leitura. Levanta ValueError se não der para aceitar."""
-    agora = agora or datetime.now(timezone.utc)
+    agora = agora or datetime.now(UTC)
 
     medidor = armazenamento.buscar_medidor(entrada.id)
     if medidor is None:
         raise ValueError(f"medidor {entrada.id} não cadastrado")
 
-    horario = datetime.fromtimestamp(entrada.ts, tz=timezone.utc)
+    horario = datetime.fromtimestamp(entrada.ts, tz=UTC)
     if horario > agora + TOLERANCIA_FUTURO:
         raise ValueError("ts está no futuro (relógio da ESP errado?)")
 
