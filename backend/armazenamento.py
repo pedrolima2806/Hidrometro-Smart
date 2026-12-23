@@ -5,7 +5,7 @@ import sqlite3
 from datetime import UTC, datetime
 
 import banco
-from modelos import Alerta, Leitura, Medidor
+from modelos import Alerta, Leitura, Medidor, Usuario
 
 #  Conversões 
 
@@ -197,3 +197,69 @@ def medidor_da_chave(chave_hash: str) -> str | None:
             "SELECT medidor_id FROM dispositivos WHERE token_hash = ?", (chave_hash,)
         ).fetchone()
     return linha["medidor_id"] if linha is not None else None
+
+
+
+#  Usuários e sessões
+
+def criar_usuario(email: str, nome: str, senha_hash: str) -> Usuario:
+    with banco.transacao() as bd:
+        cursor = bd.execute(
+            "INSERT INTO usuarios (email, nome, senha_hash) VALUES (?, ?, ?)",
+            (email, nome, senha_hash),
+        )
+    return Usuario(id=cursor.lastrowid, email=email, nome=nome)
+
+
+def trocar_senha(email: str, senha_hash: str) -> bool:
+    """Troca a senha e encerra as sessões abertas do usuário. False se o e-mail não existe."""
+    with banco.transacao() as bd:
+        cursor = bd.execute(
+            "UPDATE usuarios SET senha_hash = ? WHERE email = ?", (senha_hash, email)
+        )
+        bd.execute(
+            "DELETE FROM sessoes WHERE usuario_id = (SELECT id FROM usuarios WHERE email = ?)",
+            (email,),
+        )
+    return cursor.rowcount == 1
+
+
+def usuario_para_login(email: str) -> tuple[Usuario, str] | None:
+    """O usuário ativo com esse e-mail e o hash da senha dele, ou None."""
+    with banco.transacao() as bd:
+        linha = bd.execute(
+            "SELECT id, email, nome, senha_hash FROM usuarios WHERE email = ? AND ativo = 1",
+            (email,),
+        ).fetchone()
+    if linha is None:
+        return None
+    usuario = Usuario(id=linha["id"], email=linha["email"], nome=linha["nome"])
+    return usuario, linha["senha_hash"]
+
+
+def criar_sessao(token_hash: str, usuario_id: int, expira_em: datetime) -> None:
+    with banco.transacao() as bd:
+        bd.execute(
+            "INSERT INTO sessoes (token_hash, usuario_id, expira_em) VALUES (?, ?, ?)",
+            (token_hash, usuario_id, _para_unix(expira_em)),
+        )
+
+
+def usuario_da_sessao(token_hash: str) -> Usuario | None:
+    """O usuário dono de uma sessão ainda válida, ou None."""
+    with banco.transacao() as bd:
+        linha = bd.execute(
+            """
+            SELECT u.id, u.email, u.nome
+            FROM sessoes s
+            JOIN usuarios u ON u.id = s.usuario_id
+            WHERE s.token_hash = ? AND s.expira_em > ? AND u.ativo = 1
+            """,
+            (token_hash, _para_unix(datetime.now(UTC))),
+        ).fetchone()
+    return Usuario(**dict(linha)) if linha is not None else None
+
+
+def apagar_sessao(token_hash: str) -> None:
+    with banco.transacao() as bd:
+        bd.execute("DELETE FROM sessoes WHERE token_hash = ?", (token_hash,))

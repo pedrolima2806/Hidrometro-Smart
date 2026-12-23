@@ -67,3 +67,19 @@ CREATE TABLE IF NOT EXISTS dispositivos (
     token_hash  TEXT NOT NULL UNIQUE,
     criado_em   INTEGER NOT NULL
 );
+
+-- Pessoas que acessam o site. A senha nunca é guardada, só o hash dela.
+CREATE TABLE IF NOT EXISTS usuarios (
+    id          INTEGER PRIMARY KEY,
+    email       TEXT NOT NULL UNIQUE COLLATE NOCASE,
+    nome        TEXT NOT NULL,
+    senha_hash  TEXT NOT NULL,
+    ativo       INTEGER NOT NULL DEFAULT 1 CHECK (ativo IN (0, 1))
+);
+
+-- Sessões abertas no login. O navegador guarda a chave num cookie; o banco guarda o hash.
+CREATE TABLE IF NOT EXISTS sessoes (
+    token_hash  TEXT PRIMARY KEY,
+    usuario_id  INTEGER NOT NULL REFERENCES usuarios (id) ON DELETE CASCADE,
+    expira_em   INTEGER NOT NULL
+);

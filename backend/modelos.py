@@ -54,3 +54,16 @@ class RespostaEnvio(BaseModel):
     aceitas: int = 0
     duplicadas: int = 0
     rejeitadas: list[Rejeicao] = []
+
+
+#  Acesso ao site 
+
+class Usuario(BaseModel):
+    id: int
+    email: str
+    nome: str
+
+
+class LoginEntrada(BaseModel):
+    email: str = Field(min_length=3)
+    senha: str = Field(min_length=1)

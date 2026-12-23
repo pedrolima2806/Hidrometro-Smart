@@ -1,12 +1,22 @@
+import os
 from datetime import UTC, datetime, timedelta
 from typing import Annotated
 
 import armazenamento
 import processamento
 import seguranca
-from fastapi import Body, Depends, FastAPI, HTTPException, Query
+from fastapi import Body, Cookie, Depends, FastAPI, HTTPException, Query, Response
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
-from modelos import Alerta, Leitura, LeituraEntrada, Medidor, Rejeicao, RespostaEnvio
+from modelos import (
+    Alerta,
+    Leitura,
+    LeituraEntrada,
+    LoginEntrada,
+    Medidor,
+    Rejeicao,
+    RespostaEnvio,
+    Usuario,
+)
 from pydantic import ValidationError
 
 app = FastAPI(title="ApexVisão API")
@@ -28,17 +38,79 @@ def dispositivo_autenticado(
         raise HTTPException(status_code=401, detail="Chave do dispositivo inválida")
     return medidor_id
 
+#  Login no site
+
+COOKIE_SESSAO = "apex_sessao"
+DURACAO_SESSAO = timedelta(days=7)
+# Em produção (HTTPS), rode com APEX_COOKIE_SEGURO=1 para o cookie só trafegar criptografado.
+COOKIE_SEGURO = os.environ.get("APEX_COOKIE_SEGURO") == "1"
+
+
+def usuario_logado(
+    apex_sessao: Annotated[str | None, Cookie(include_in_schema=False)] = None,
+) -> Usuario:
+    """Confere o cookie de sessão e devolve o usuário. Sem sessão válida: 401."""
+    if apex_sessao is None:
+        raise HTTPException(status_code=401, detail="Faça login para continuar")
+    usuario = armazenamento.usuario_da_sessao(seguranca.hash_chave(apex_sessao))
+    if usuario is None:
+        raise HTTPException(status_code=401, detail="Sessão expirada. Faça login de novo")
+    return usuario
+
+
+@app.post("/api/login", response_model=Usuario)
+def login(dados: LoginEntrada, response: Response):
+    encontrado = armazenamento.usuario_para_login(dados.email)
+    if encontrado is None or not seguranca.conferir_senha(dados.senha, encontrado[1]):
+        raise HTTPException(status_code=401, detail="E-mail ou senha incorretos")
+    usuario = encontrado[0]
+
+    sessao = seguranca.nova_chave()
+    armazenamento.criar_sessao(
+        seguranca.hash_chave(sessao), usuario.id, datetime.now(UTC) + DURACAO_SESSAO
+    )
+    response.set_cookie(
+        COOKIE_SESSAO,
+        sessao,
+        max_age=int(DURACAO_SESSAO.total_seconds()),
+        httponly=True,
+        samesite="lax",
+        secure=COOKIE_SEGURO,
+    )
+    return usuario
+
+
+@app.post("/api/logout", status_code=204)
+def logout(
+    response: Response,
+    apex_sessao: Annotated[str | None, Cookie(include_in_schema=False)] = None,
+):
+    if apex_sessao is not None:
+        armazenamento.apagar_sessao(seguranca.hash_chave(apex_sessao))
+    response.delete_cookie(COOKIE_SESSAO)
+
+
+@app.get("/api/eu", response_model=Usuario)
+def eu(usuario: Annotated[Usuario, Depends(usuario_logado)]):
+    return usuario
+
+
+LOGADO = [Depends(usuario_logado)]
+
+
+#  Rotas 
+
 @app.get("/api/health_check")
 def health_check():
     return {"status": "ok"}
 
 
-@app.get("/api/medidores", response_model=list[Medidor])
+@app.get("/api/medidores", response_model=list[Medidor], dependencies=LOGADO)
 def listar_medidores():
     return armazenamento.listar_medidores()
 
 
-@app.get("/api/medidores/{medidor_id}", response_model=Medidor)
+@app.get("/api/medidores/{medidor_id}", response_model=Medidor, dependencies=LOGADO)
 def buscar_medidor(medidor_id: str):
     medidor = armazenamento.buscar_medidor(medidor_id)
     if medidor is None:
@@ -83,7 +155,7 @@ def receber_leituras(
     return resposta
 
 
-@app.get("/api/leituras", response_model=list[Leitura])
+@app.get("/api/leituras", response_model=list[Leitura], dependencies=LOGADO)
 def listar_leituras(
     minutos: Annotated[int, Query(ge=1, le=24 * 60)] = 120,
     medidor: str | None = None,
@@ -92,12 +164,12 @@ def listar_leituras(
     return armazenamento.listar_leituras(desde, medidor)
 
 
-@app.get("/api/leituras/ultimas", response_model=list[Leitura])
+@app.get("/api/leituras/ultimas", response_model=list[Leitura], dependencies=LOGADO)
 def ultimas_leituras():
     return armazenamento.ultimas_leituras()
 
 
-@app.get("/api/alertas", response_model=list[Alerta])
+@app.get("/api/alertas", response_model=list[Alerta], dependencies=LOGADO)
 def listar_alertas():
     processamento.avaliar_sem_sinal()
     return armazenamento.listar_alertas()
