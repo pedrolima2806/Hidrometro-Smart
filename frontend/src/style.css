@@ -72,6 +72,7 @@ a {
 }
 
 .aba {
+  white-space: nowrap;
   background: transparent;
   color: var(--texto-2);
   border: 1px solid var(--borda);
@@ -130,6 +131,7 @@ a {
 
 /*  Painel e tabela  */
 .painel {
+  overflow-x: auto; /* tabelas largas rolam dentro do painel, sem empurrar a página */
   background: var(--painel);
   border: 1px solid var(--borda);
   border-radius: 12px;
@@ -289,4 +291,43 @@ a {
   align-items: center;
   justify-content: space-between;
   gap: 8px;
+}
+/* ---------- Celular ---------- */
+@media (max-width: 600px) {
+  .app {
+    padding: 16px;
+  }
+
+  .topo {
+    flex-wrap: wrap;
+    gap: 12px;
+  }
+
+  .abas {
+    width: 100%;
+  }
+
+  .aba {
+    flex: 1;
+    padding: 8px;
+  }
+
+  .painel {
+    padding: 14px;
+  }
+
+  .grafico {
+    height: 260px;
+  }
+
+  /* na tabela de medidores, esconde a coluna Local para o Estado caber na tela */
+  .tabela th:nth-child(2),
+  .tabela td:nth-child(2) {
+    display: none;
+  }
+
+  .tabela th,
+  .tabela td {
+    padding: 10px 6px;
+  }
 }
