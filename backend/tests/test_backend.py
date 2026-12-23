@@ -1,6 +1,6 @@
 from datetime import UTC, datetime, timedelta
 
-import armazenamento
+import banco
 import processamento
 import pytest
 from fastapi.testclient import TestClient
@@ -11,11 +11,10 @@ cliente = TestClient(app)
 
 
 @pytest.fixture(autouse=True)
-def memoria_limpa():
-    # cada teste começa com a memória vazia
-    armazenamento._leituras.clear()
-    armazenamento._chaves_recebidas.clear()
-    armazenamento._alertas.clear()
+def banco_limpo():
+    """Usa um banco em memória para cada teste."""
+    conexao = banco.conectar(":memory:")
+    banco.usar(conexao)
 
 
 def leitura(medidor="M01", minutos_atras=0, pulsos=186, seq=None):
