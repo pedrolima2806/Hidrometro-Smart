@@ -1,9 +1,10 @@
+from datetime import UTC, datetime, timedelta
 from typing import Annotated
 
 import armazenamento
 import processamento
-from fastapi import Body, FastAPI, HTTPException
-from modelos import LeituraEntrada, Medidor, Rejeicao, RespostaEnvio
+from fastapi import Body, FastAPI, HTTPException, Query
+from modelos import Leitura, LeituraEntrada, Medidor, Rejeicao, RespostaEnvio
 from pydantic import ValidationError
 
 app = FastAPI(title="ApexVisão API")
@@ -58,3 +59,17 @@ def receber_leituras(corpo: Annotated[dict | list[dict], Body()]):
             resposta.duplicadas += 1
 
     return resposta
+
+
+@app.get("/api/leituras", response_model=list[Leitura])
+def listar_leituras(
+    minutos: Annotated[int, Query(ge=1, le=24 * 60)] = 120,
+    medidor: str | None = None,
+):
+    desde = datetime.now(UTC) - timedelta(minutes=minutos)
+    return armazenamento.listar_leituras(desde, medidor)
+
+
+@app.get("/api/leituras/ultimas", response_model=list[Leitura])
+def ultimas_leituras():
+    return armazenamento.ultimas_leituras()
